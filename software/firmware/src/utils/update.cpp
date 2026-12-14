@@ -11,6 +11,7 @@
 #include <esp_timer.h>
 
 #include "FirmwareUpdateRuntime.h"
+#include "FleetServers.h"
 #include "constants/LogTags.h"
 #include "constants/Version.h"
 #include "ossm/Events.h"
@@ -32,9 +33,7 @@
 #endif
 
 // Fleet builds take their updates from the builder's own server.
-#ifdef FLEET_SERVER
-#define OSSM_UPDATE_SERVER FLEET_SERVER
-#else
+#ifndef FLEET_SERVER
 #define OSSM_UPDATE_SERVER RAD_SERVER
 #endif
 
@@ -155,7 +154,15 @@ void runCheck() {
     firmware::Decision decision;
     String error;
     const firmware::DeviceReport report = makeDeviceReport();
-    if (!firmware::postCheck(OSSM_UPDATE_SERVER, report, decision, error)) {
+#ifdef FLEET_SERVER
+    const bool answered = fleetServers::withFailover([&](const char *server) {
+        return firmware::postCheck(server, report, decision, error);
+    });
+#else
+    const bool answered =
+        firmware::postCheck(OSSM_UPDATE_SERVER, report, decision, error);
+#endif
+    if (!answered) {
         failUpdate("check-failed", error);
         return;
     }

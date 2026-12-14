@@ -22,6 +22,7 @@
 #include "constants/Menu.h"
 #include "constants/Pins.h"
 #include "constants/Version.h"
+#include "FleetServers.h"
 #include "fleet_roots.h"
 #include "ossm/Events.h"
 #include "ossm/OSSM.h"
@@ -54,6 +55,7 @@ namespace {
 const char *const TAG = "FLEET";
 
 constexpr uint32_t STATUS_INTERVAL_MS = 30 * 1000;
+constexpr uint32_t LINK_SWITCH_MS = 45 * 1000;  // then try the other address
 constexpr uint32_t FALLBACK_AFTER_MS = 3 * 60 * 1000;
 constexpr uint32_t FALLBACK_POLL_MS = 5 * 60 * 1000;
 constexpr uint32_t CHECK_TIMEOUT_MS = 120 * 1000;
@@ -294,6 +296,7 @@ volatile bool linkUp = false;
 volatile bool linkPaused = false;
 volatile bool statusRequested = false;
 bool linkWanted = false;
+int linkServer = 0;  // which fleet server address the client uses
 uint32_t linkReconnects = 0;
 
 void onLinkEvent(void *, esp_event_base_t, int32_t eventId, void *eventData) {
@@ -301,6 +304,7 @@ void onLinkEvent(void *, esp_event_base_t, int32_t eventId, void *eventData) {
     switch (eventId) {
         case WEBSOCKET_EVENT_CONNECTED:
             linkUp = true;
+            fleetServers::chosen() = linkServer;
             linkReconnects++;
             statusRequested = true;
             break;
@@ -333,7 +337,7 @@ void linkStart() {
                       "\r\nX-Fleet-Key: " FLEET_KEY "\r\nX-Fleet-Secret: " +
                       machineKey + "\r\nX-Fleet-Version: " VERSION "\r\n";
         esp_websocket_client_config_t config = {};
-        config.uri = FLEET_LINK_URL;
+        config.uri = linkServer == 0 ? FLEET_LINK_URL : FLEET_LINK_URL_ALT;
         config.headers = linkHeaders.c_str();
         config.cert_pem = FLEET_LINK_ROOTS;
         config.buffer_size = 1536;
@@ -351,6 +355,21 @@ void linkStart() {
         esp_websocket_client_start(linkClient);
     }
     xSemaphoreGive(linkMutex);
+}
+
+// The client is bound to one address, so moving to the other one means a new
+// client. Left alone while the link is paused for another TLS job.
+void linkSwitchServer() {
+    xSemaphoreTake(linkMutex, portMAX_DELAY);
+    const bool switching = linkClient != nullptr && !linkPaused && !linkUp;
+    if (switching) {
+        esp_websocket_client_stop(linkClient);
+        esp_websocket_client_destroy(linkClient);
+        linkClient = nullptr;
+        linkServer = 1 - linkServer;
+    }
+    xSemaphoreGive(linkMutex);
+    if (switching) linkStart();
 }
 
 bool linkSend(const String &text) {
@@ -689,9 +708,12 @@ void poll() {
     int status = 0;
     String response;
     String error;
-    if (!httpsPostJson(String(FLEET_SERVER) + "/api/fleet/v1/checkin", body,
-                       status, response, error, 15000, &headers) ||
-        status != 200) {
+    const bool answered = fleetServers::withFailover([&](const char *server) {
+        return httpsPostJson(String(server) + "/api/fleet/v1/checkin", body,
+                             status, response, error, 15000, &headers) &&
+               status == 200;
+    });
+    if (!answered) {
         ESP_LOGW(TAG, "Check-in failed: HTTP %d %s", status, error.c_str());
         return;
     }
@@ -756,6 +778,7 @@ void fleetTask(void *) {
     uint32_t lastStatus = 0;
     uint32_t lastLinkUp = millis();
     uint32_t lastPoll = 0;
+    uint32_t lastLinkSwitch = millis();
     bool polledOnce = false;
 
     while (true) {
@@ -778,6 +801,14 @@ void fleetTask(void *) {
 
         // Running this long means the firmware is healthy.
         if (crashStreak != 0 && now > HEALTHY_AFTER_MS) crashStreak = 0;
+
+        if (!safeMode && !linkUp && fleetServers::hasAlternative() &&
+            WiFi.status() == WL_CONNECTED &&
+            now - lastLinkUp > LINK_SWITCH_MS &&
+            now - lastLinkSwitch > LINK_SWITCH_MS) {
+            lastLinkSwitch = now;
+            linkSwitchServer();
+        }
 
         if (linkUp) {
             lastLinkUp = now;

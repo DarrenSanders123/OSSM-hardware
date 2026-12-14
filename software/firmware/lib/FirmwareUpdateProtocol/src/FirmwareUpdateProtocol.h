@@ -150,7 +150,11 @@ inline bool isHttpsArtifactUrl(const std::string &url,
                                const std::string &expectedBucket) {
 #ifdef FLEET_ARTIFACT_PREFIX
     // Fleet builds download from the builder's own server instead.
-    if (url.rfind(FLEET_ARTIFACT_PREFIX, 0) == 0 &&
+#ifndef FLEET_ARTIFACT_PREFIX_ALT
+#define FLEET_ARTIFACT_PREFIX_ALT FLEET_ARTIFACT_PREFIX
+#endif
+    if ((url.rfind(FLEET_ARTIFACT_PREFIX, 0) == 0 ||
+         url.rfind(FLEET_ARTIFACT_PREFIX_ALT, 0) == 0) &&
         url.find('?') == std::string::npos &&
         url.find('#') == std::string::npos) {
         return true;

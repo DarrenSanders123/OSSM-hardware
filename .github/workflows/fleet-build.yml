@@ -7,7 +7,8 @@
 # opened in this fork instead.
 #
 # Repository settings needed (Settings -> Secrets and variables -> Actions):
-#   variable FLEET_SERVER    https://your-fleet-server
+#   variable FLEET_SERVER    https://your-fleet-server[,https://second-address]
+#                            (publishes to the first; devices try both)
 #   secret   FLEET_KEY       FLEET_DEVICE_KEY from the server's .env
 #   secret   FLEET_CI_TOKEN  FLEET_CI_TOKEN from the server's .env
 name: Fleet firmware
@@ -136,7 +137,7 @@ jobs:
             -F "upstream_sha=${{ steps.merge.outputs.upstream_sha }}" \
             -F "channel=test" \
             -F "notes=$(git log -1 --format=%s)" \
-            "$FLEET_SERVER/api/fleet/v1/releases"
+            "${FLEET_SERVER%%,*}/api/fleet/v1/releases"
 
       - name: Report a failed build
         if: failure() && steps.merge.outcome == 'success'
