@@ -1,0 +1,16 @@
+#ifndef OSSM_SOFTWARE_ENCODER_H
+#define OSSM_SOFTWARE_ENCODER_H
+
+#include "AiEsp32RotaryEncoder.h"
+#include "constants/Pins.h"
+#include "encoder_click.h"
+
+// Declare the encoder as extern
+extern AiEsp32RotaryEncoder encoder;
+extern EncoderClick encoderClick;
+
+// Function declarations
+void IRAM_ATTR readEncoderISR();
+void initEncoder();
+
+#endif  // OSSM_SOFTWARE_ENCODER_H

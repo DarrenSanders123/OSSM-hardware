@@ -1,0 +1,20 @@
+# Workflow lint settings, used by public-checks.yml (zizmor) alongside
+# actionlint.yaml. Every ignore names the reason it is safe.
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        "*": hash-pin
+  artipacked:
+    ignore:
+      # These jobs push with the checkout's credentials and upload no artifacts.
+      - hotfix-sync.yml
+      - finalize_release.yml
+      # Reviewed PR validation jobs; their checkouts upload nothing that holds
+      # credentials.
+      - pr-firmware.yml
+  dangerous-triggers:
+    ignore:
+      # Runs main's copy of firmware_queue.py with read-only permissions and
+      # checks out no pull request code.
+      - pr-queue-reconcile.yml

@@ -1,0 +1,21 @@
+[extend]
+useDefault = true
+
+# Wi-Fi network names and passwords belong in an untracked local override or
+# the environment, never in a build flag that is committed. This catches them
+# in platformio.ini and in a generated compile database. A value read from the
+# environment (${sysenv.NAME}) is not reported.
+[[rules]]
+id = "ossm-wifi-build-flag"
+description = "Wi-Fi network name or password committed as a build flag"
+regex = '''-D\s*WIFI_(?:SSID|PASSWORD)\s*=(?:\\*")*([^"\\\s$][^"\\\s]*)'''
+secretGroup = 1
+keywords = ["wifi_ssid", "wifi_password"]
+
+# The provenance test vector is a JWS signed by a throwaway key whose private
+# half was destroyed (see AGENTS.md). Only the jwt rule is waived, and only for
+# this file.
+[[allowlists]]
+description = "Published non-secret ES256 provenance test vector"
+targetRules = ["jwt"]
+paths = ['''^\.github/scripts/firmware_provenance_test_vector\.json$''']

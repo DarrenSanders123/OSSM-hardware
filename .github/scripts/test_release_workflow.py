@@ -7,21 +7,40 @@ from release_workflow import branch_configuration, main, tag_action
 
 
 class ReleaseWorkflowTests(unittest.TestCase):
-    def test_community_publisher_never_uses_official_release_credentials(self):
-        root = Path(__file__).resolve().parents[1]
-        workflow = (root / "workflows" / "publish_firmware.yml").read_text()
-        for official in [
-            "FIRMWARE_PUBLISH_TOKEN",
-            "FIRMWARE_PROVENANCE_SIGNING_KEY_PEM",
-            "RAD_VERSION_CONTROL_DEPLOY_KEY",
-            "publish_immutable_firmware.py",
-            "/api/internal/firmware/",
-            "environment:",
-        ]:
-            self.assertNotIn(official, workflow)
-        self.assertIn('"kinkymakers/v2/$GITHUB_REF_NAME"', workflow)
-        script = (root / "scripts" / "publish_community_firmware.sh").read_text()
-        self.assertIn("^kinkymakers/", script)
+    def test_release_writes_use_repository_scoped_app_tokens(self):
+        workflows = Path(__file__).resolve().parents[1] / "workflows"
+        for name in ["publish_firmware.yml", "hotfix-sync.yml"]:
+            with self.subTest(workflow=name):
+                workflow = (workflows / name).read_text()
+                self.assertRegex(
+                    workflow, r"uses: actions/create-github-app-token@[0-9a-f]{40} "
+                )
+                self.assertIn(
+                    "app-id: ${{ vars.RAD_VERSION_CONTROL_APP_ID }}", workflow
+                )
+                self.assertIn(
+                    "private-key: ${{ secrets.RAD_VERSION_CONTROL_PRIVATE_KEY }}",
+                    workflow,
+                )
+                self.assertIn(
+                    "repositories: ${{ github.event.repository.name }}", workflow
+                )
+                self.assertNotIn("RAD_VERSION_CONTROL_DEPLOY_KEY", workflow)
+                self.assertNotIn("HOTFIX_SYNC_TOKEN", workflow)
+                self.assertNotRegex(
+                    workflow,
+                    r"(?m)^\s+(?:token|github-token):\s+\$\{\{ github\.token \}\}$",
+                )
+        workflow = (workflows / "publish_firmware.yml").read_text()
+        # The App token reaches only the version push (test_workflow_secrets.py).
+        self.assertIn(
+            "VERSION_CONTROL_TOKEN: ${{ steps.version_token.outputs.token }}",
+            workflow,
+        )
+        self.assertIn(
+            "GH_TOKEN: ${{ steps.version_token.outputs.token }}",
+            (workflows / "hotfix-sync.yml").read_text(),
+        )
 
     def test_branch_configuration_maps_tracks_and_projects(self):
         self.assertEqual(branch_configuration("main")["PIO_ENV"], "production")

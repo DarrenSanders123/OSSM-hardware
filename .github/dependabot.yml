@@ -1,8 +1,28 @@
 version: 2
-
 updates:
-  - package-ecosystem: npm
-    directory: /Documentation
+  # Workflow actions are pinned by commit SHA with the version in a comment;
+  # Dependabot proposes new pins as pull requests into staging.
+  - package-ecosystem: github-actions
+    directory: /
     target-branch: staging
     schedule:
       interval: weekly
+    # New releases wait a week before they are proposed.
+    cooldown:
+      default-days: 7
+    ignore:
+      # The reviewed rig workflow pin changes only by hand, together with the
+      # runner group and reviewed-workflows.json (see AGENTS.md).
+      - dependency-name: "researchanddesire/*"
+
+  # The rig harness requirements are mirrored across the firmware repositories,
+  # so take security updates only (open-pull-requests-limit 0 turns version
+  # updates off) and mirror each one by hand.
+  - package-ecosystem: pip
+    directory: /software/scripts/hil
+    target-branch: staging
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 0
